@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>公告單位搜尋系統</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 25px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 14px 20px;
+            font-size: 16px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            outline: none;
+            box-sizing: border-box;
+            transition: border-color 0.3s;
+        }
+
+        .search-input:focus {
+            border-color: #007bff;
+        }
+
+        .status {
+            margin-top: 15px;
+            margin-bottom: 15px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        .post-card {
+            border: 1px solid #e9ecef;
+            border-radius: 8px;
+            padding: 15px 20px;
+            margin-bottom: 12px;
+            background: #fafafa;
+        }
+
+        .post-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #1a0dab;
+            text-decoration: none;
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        .publisher-badge {
+            display: inline-block;
+            background-color: #e7f1ff;
+            color: #0056b3;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>學校公告搜尋系統 (按公告單位)</h1>
+    
+    <input type="text" id="searchInput" class="search-input" placeholder="輸入公告單位搜尋 (例如: 設備組長, 教學組長, 人事主任)..." oninput="filterPosts()">
+
+    <div id="status" class="status">正在從學校網站擷取最新資料...</div>
+    <div id="postsList"></div>
+</div>
+
+<script>
+    const LIST_URL = "https://school.tc.edu.tw/open-message/193525/";
+    const BASE_URL = "https://school.tc.edu.tw";
+    // Using a public CORS proxy to bypass browser security blocks
+    const CORS_PROXY = "https://api.allorigins.win/raw?url=";
+
+    let allPosts = [];
+
+    async function fetchAnnouncements() {
+        const statusDiv = document.getElementById('status');
+        try {
+            // Fetch main page HTML
+            const res = await fetch(CORS_PROXY + encodeURIComponent(LIST_URL));
+            const htmlText = await res.text();
+            
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(htmlText, 'text/html');
+            const links = Array.from(doc.querySelectorAll('table tr td a'));
+            
+            statusDiv.innerText = `找到 ${links.length} 筆公告，正在讀取各單位詳細資料...`;
+
+            for (let i = 0; i < links.length; i++) {
+                const link = links[i];
+                const title = link.textContent.trim();
+                const href = link.getAttribute('href');
+                
+                if (!href || title.includes('頁')) continue;
+
+                const detailUrl = href.startsWith('/') ? BASE_URL + href : href;
+                let publisher = "未標示";
+
+                try {
+                    // Fetch each post's detail page to extract "公告單位"
+                    const detailRes = await fetch(CORS_PROXY + encodeURIComponent(detailUrl));
+                    const detailHtml = await detailRes.text();
+                    const detailDoc = parser.parseFromString(detailHtml, 'text/html');
+
+                    const rows = Array.from(detailDoc.querySelectorAll('tr'));
+                    for (const tr of rows) {
+                        const cells = tr.querySelectorAll('th, td');
+                        if (cells.length >= 2 && cells[0].textContent.includes('公告單位')) {
+                            publisher = cells[1].textContent.trim();
+                            break;
+                        }
+                    }
+                } catch (err) {
+                    console.error("Detail fetch error:", err);
+                }
+
+                allPosts.push({ title, publisher, url: detailUrl });
+                statusDiv.innerText = `讀取進度: ${i + 1}/${links.length} 筆公告...`;
+            }
+
+            statusDiv.innerText = `成功載入 ${allPosts.length} 筆公告！`;
+            displayPosts(allPosts);
+
+        } catch (error) {
+            statusDiv.innerText = "資料載入失敗，請稍後重試。";
+            console.error(error);
+        }
+    }
+
+    function filterPosts() {
+        const query = document.getElementById('searchInput').value.trim().toLowerCase();
+        const filtered = allPosts.filter(post => 
+            post.publisher.toLowerCase().includes(query) || post.title.toLowerCase().includes(query)
+        );
+        displayPosts(filtered);
+    }
+
+    function displayPosts(posts) {
+        const container = document.getElementById('postsList');
+        if (posts.length === 0) {
+            container.innerHTML = '<p>沒有符合條件的公告</p>';
+            return;
+        }
+
+        container.innerHTML = posts.map(post => `
+            <div class="post-card">
+                <a href="${post.url}" target="_blank" class="post-title">${post.title}</a>
+                <span class="publisher-badge">發布單位：${post.publisher}</span>
+            </div>
+        `).join('');
+    }
+
+    fetchAnnouncements();
+</script>
+
+</body>
+</html>
